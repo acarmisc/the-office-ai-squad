@@ -14,7 +14,7 @@ only after evidence. Do not deploy this squad to AgentCore. Do not adopt kagent 
 Reasons:
 
 - The CES platform is already GKE-first: Traefik, cert-manager, External Secrets, GitLab
-  runners, Artifact Registry, LiteLLM, Langfuse, Backstage and Temporal.
+  runners, GitHub Container Registry, LiteLLM, Langfuse, Backstage and Temporal.
 - The repository already ships a Helm chart for exactly this shape.
 - Playground has more spare CPU/memory than production and already hosts experimental agent
   platforms; it is the right place for a pilot.
@@ -44,7 +44,7 @@ Observed read-only on 2026-11-28.
 | Agent Sandbox | controller installed, CRDs `sandboxes.agents.x-k8s.io`, `RuntimeClass` `gvisor` and `microvm` | not installed |
 | Existing agents | `agentsquad` namespace (agent-worker, index-service, Postgres, Redis) | existing CES fleet is on AWS AgentCore, not this cluster |
 | CI runner | `ces-playground` | `gitlab-runner-prod` |
-| Registry example | GitLab `cr.az.abssrv.it/innovation/ai-workspace/the-office-ai-squad` | `europe-west1-docker.pkg.dev/abstract-ces/containers/...` |
+| Registry example | GHCR `ghcr.io/acarmisc/code-squad-playground` | GitHub Container Registry or Artifact Registry |
 
 Notes:
 
@@ -64,7 +64,7 @@ Notes:
 | LLM | LiteLLM | Playground uses production gateway with a scoped key; production uses in-cluster Service |
 | Secrets | External Secrets + GCP Secret Manager | Create `code-squad-secrets`; do not commit values |
 | Ingress / TLS | Traefik + cert-manager | `ingress.className: traefik`; issuer `letsencrypt-prod` |
-| Image registry | GitLab Container Registry | Build/push in GitLab CI or locally; do not depend on GHCR |
+| Image registry | GitHub Container Registry | `playground-images` action; private packages use `code-squad-ghcr` pull Secret |
 | Durable jobs | Temporal in production | Not used by code yet; add worker/activity integration later |
 | `pam` sandbox | Kubernetes Job; later Agent Sandbox/gVisor | Current Job backend is the shortest path |
 | Observability | Langfuse/OTel in production | Playground has no active Langfuse; use production collector only if network allows |
@@ -86,7 +86,7 @@ Notes:
 
 - Enable `jim`, `angela`, `dwight`; keep `pam` advisor-only.
 - Keep `post: false`; trigger manually or from a CI job.
-- Use the `ces-playground` runner, GitLab Container Registry and a scoped LiteLLM team key.
+- Use the `ces-playground` runner, GHCR images and a scoped LiteLLM team key.
 - Run 20–50 real MRs; compare with human review.
 - Exit: recall/false-blocker baseline acceptable; no safety incident; no duplicate comments.
 
@@ -114,8 +114,8 @@ Notes:
 ```yaml
 # sketch, replace placeholders and confirm the internal registry path
 image:
-  repository: europe-west1-docker.pkg.dev/abs-digital-playground/REPO/code-squad
-  tag: "0.1.0"
+  repository: ghcr.io/acarmisc/code-squad-playground
+  tag: "playground-0.1.3"
 
 llm:
   baseUrl: https://llm-gw.ces.abssrv.it/v1
@@ -146,7 +146,7 @@ networkPolicy:
 sandbox:
   enabled: true
   namespace: code-squad-sandbox
-  image: europe-west1-docker.pkg.dev/abs-digital-playground/REPO/code-squad-sandbox-node:0.1.0
+  image: ghcr.io/acarmisc/code-squad-sandbox-playground:playground-0.1.3
 
 agents:
   michael:
@@ -157,8 +157,8 @@ agents:
 
 ```yaml
 image:
-  repository: europe-west1-docker.pkg.dev/abs-digital-playground/REPO/code-squad
-  tag: "0.1.0"
+  repository: ghcr.io/acarmisc/code-squad-playground
+  tag: "playground-0.1.3"
 
 llm:
   baseUrl: https://llm-gw.ces.abssrv.it/v1
@@ -199,8 +199,8 @@ agents:
 
 Production changes:
 
-- Use `ingress.host: code-squad.ces.abssrv.it`, production TLS secret, and the production
-  GitLab Container Registry path for the image.
+- Use `ingress.host: code-squad.ces.abssrv.it`, production TLS secret, and the GHCR image
+  path or a mirrored Artifact Registry path.
 - Use `llm.baseUrl: http://litellm.litellm.svc:4000/v1` only after the NetworkPolicy can
   select the `litellm` namespace/pods. The chart currently exposes CIDR-only LLM egress;
   until that is extended, use the external gateway URL plus its CIDR, or disable the
@@ -216,8 +216,8 @@ Production changes:
 
 ## 5. Gaps to close before production
 
-1. **GitLab Container Registry CI.** `.gitlab-ci.yml` builds but does not push. Add a push
-   to `cr.az.abssrv.it` and pin the digest. Use the `ces-playground` or `ces-prod` runner.
+1. **Image release.** Use the `playground-images` GitHub Action, or mirror the GHCR images
+   to Artifact Registry and pin the digest. Keep a private-package pull Secret if needed.
 2. **Traefik profile.** Set `ingress.className: traefik`, cert-manager issuer, and
    `networkPolicy.ingressControllerNamespaceSelector` to the `traefik` namespace.
 3. **In-cluster LLM/OTel selectors.** The chart's `llmGatewayCIDRs` and `otlpCIDRs` cannot
@@ -265,7 +265,7 @@ Do not add AgentCore or kagent for this squad.
 The playground smoke is live, not just planned:
 
 - six Deployments ready in `code-squad` on image `code-squad:0.1.3`;
-- images pulled from GitLab Container Registry with `code-squad-registry` pull Secrets;
+- images pulled from GHCR with the `code-squad-ghcr` pull Secret;
 - TC-001 (`ai-code-quality-demo!2`) passed: `status=complete`, `verdict=comment`, two
   minor `darryl` findings, zero external writes;
 - fixes found during the test: GitLab diff pagination at `per_page=20`, strip of the
