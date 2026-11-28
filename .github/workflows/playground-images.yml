@@ -1,0 +1,108 @@
+name: playground-images
+
+# Builds the two runtime images used by the GKE playground bundle and publishes them to
+# GHCR. This workflow is separate from the release workflow: it does not create a release,
+# chart, tag or attestation.
+#
+# Run from the GitHub Actions UI or:
+#   gh workflow run playground-images.yml -f tag=playground-0.1.3
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag to publish, for example playground-0.1.3"
+        required: true
+        default: playground-0.1.3
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: "playground-images-${{ inputs.tag }}"
+  cancel-in-progress: false
+
+jobs:
+  images:
+    name: image ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - image: code-squad-playground
+            dockerfile: deploy/Dockerfile
+            description: "Code Squad playground agents"
+          - image: code-squad-sandbox-playground
+            dockerfile: deploy/sandbox-node.Dockerfile
+            description: "Code Squad playground sandbox"
+    steps:
+      - name: Check out the dispatched commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Compute the lowercase image name
+        id: owner
+        env:
+          OWNER: ${{ github.repository_owner }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          echo "name=ghcr.io/${OWNER,,}/${IMAGE}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.owner.outputs.name }}:${{ inputs.tag }}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.image }}
+            org.opencontainers.image.description=${{ matrix.description }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=playground-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=playground-${{ matrix.image }}
+
+      - name: Make the GHCR package public
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          if gh api --method PATCH "/user/packages/container/${PACKAGE}" \
+            -f visibility=public >/dev/null; then
+            echo "GHCR package ${PACKAGE} is public"
+          else
+            echo "::warning::Could not set ${PACKAGE} public; create a read:packages image pull secret"
+          fi
+
+      - name: Record the image reference
+        env:
+          IMAGE: ${{ steps.owner.outputs.name }}
+          TAG: ${{ inputs.tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          echo "${IMAGE}:${TAG}@${DIGEST}" | tee -a "$GITHUB_STEP_SUMMARY"
