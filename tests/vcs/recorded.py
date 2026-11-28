@@ -131,7 +131,7 @@ def gitlab_recorder() -> Recorder:
             "gitlab",
             "diffs_page1.json",
             "diffs_page2.json",
-            f"{GITLAB_BASE}{mr}/diffs?per_page=100&page=2",
+            f"{GITLAB_BASE}{mr}/diffs?per_page=20&page=2",
         ),
     )
     rec.add(

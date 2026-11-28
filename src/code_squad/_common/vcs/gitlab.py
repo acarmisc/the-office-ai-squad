@@ -83,11 +83,11 @@ class GitLabProvider:
 
     def get_diff(self, ref: ChangeRequestRef, head_sha: str) -> tuple[FileDiff, ...]:
         self._assert_head(ref, head_sha)
-        items = self._list(self._mr_url(ref, "/diffs"))
+        items = self._diff_items(ref)
         return tuple(_file_diff(as_dict(item)) for item in items)
 
     def list_changed_files(self, ref: ChangeRequestRef) -> list[str]:
-        items = self._list(self._mr_url(ref, "/diffs"))
+        items = self._diff_items(ref)
         return [_path_of(as_dict(item)) for item in items]
 
     def read_file(self, project: str, path: str, ref: str) -> str:
@@ -339,8 +339,18 @@ class GitLabProvider:
     def _get(self, url: str) -> Any:
         return self._http.get_json(url, headers=self._headers())
 
-    def _list(self, url: str, params: dict[str, Any] | None = None) -> list[Any]:
-        query: dict[str, Any] = {"per_page": 100, **(params or {})}
+    def _diff_items(self, ref: ChangeRequestRef) -> list[Any]:
+        # GitLab can return 500 for large diff pages on big merge requests.
+        return self._list(self._mr_url(ref, "/diffs"), per_page=20)
+
+    def _list(
+        self,
+        url: str,
+        params: dict[str, Any] | None = None,
+        *,
+        per_page: int = 100,
+    ) -> list[Any]:
+        query: dict[str, Any] = {"per_page": per_page, **(params or {})}
         return self._http.get_list(url, headers=self._headers(), params=query)
 
     def _post(self, url: str, body: dict[str, Any]) -> Any:

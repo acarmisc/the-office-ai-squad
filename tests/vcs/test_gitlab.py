@@ -68,6 +68,16 @@ def test_inline_comments_refuse_a_moved_head() -> None:
     assert not [r for r in rec.requests if r.method == "POST"]
 
 
+def test_diff_uses_a_small_page_size_for_large_merge_requests() -> None:
+    rec = gitlab_recorder()
+    with serve(rec):
+        diffs = _provider().get_diff(REF, HEAD)
+    assert diffs
+    diff_requests = [r for r in rec.requests if r.url.path.endswith("/diffs")]
+    assert diff_requests
+    assert {request.url.params.get("per_page") for request in diff_requests} == {"20"}
+
+
 def test_approve_sends_head_sha_to_approvals_api() -> None:
     rec = gitlab_recorder()
     with serve(rec):
