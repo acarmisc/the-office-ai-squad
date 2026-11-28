@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
@@ -62,6 +63,7 @@ TOKEN_CEILING_REASON: Final = (
     "token ceiling reached (limits.max_run_tokens): result is incomplete"
 )
 _NO_RETRY_STOPS: Final = frozenset({"limit_turns", "limit_total_tokens", "cancelled"})
+RUN_DEADLINE_KEY: Final = "_run_deadline"
 
 
 def create_agent(
@@ -84,6 +86,17 @@ def create_agent(
     )
 
 
+def with_run_deadline(services: Mapping[str, Any], seconds: float) -> dict[str, Any]:
+    """Cap one run at a monotonic deadline, for callers that already timeout it."""
+    deadline = time.monotonic() + max(float(seconds), 0.0)
+    merged = dict(services)
+    existing = merged.get(RUN_DEADLINE_KEY)
+    if isinstance(existing, (int, float)) and not isinstance(existing, bool):
+        deadline = min(deadline, float(existing))
+    merged[RUN_DEADLINE_KEY] = deadline
+    return merged
+
+
 def run_task(
     spec: AgentSpec,
     request: InvocationRequest,
@@ -101,7 +114,7 @@ def run_task(
         tool_call_budget=_agent_budget(merged, spec.name, "tool_calls"),
         max_run_tokens=_token_ceiling(merged, spec.name),
     )
-    clock = _WallClock(_agent_budget(merged, spec.name, "wall_clock_seconds"), ctx)
+    clock = _WallClock(_wall_clock_limit(merged, spec.name), ctx)
     factory = model_factory or get_model_factory()
     with use_context(ctx):
         clock.start()
@@ -119,7 +132,7 @@ def run_task(
 class _WallClock:
     """Cancels the running agent when the wall-clock budget expires."""
 
-    def __init__(self, seconds: int | None, ctx: InvocationContext) -> None:
+    def __init__(self, seconds: float | None, ctx: InvocationContext) -> None:
         self._ctx = ctx
         self._lock = threading.Lock()
         self._agent: Agent | None = None
@@ -168,6 +181,18 @@ def _agent_budget(
         return None
     budgets = getattr(agents.get(agent), "budgets", None)
     return _positive(getattr(budgets, field, None))
+
+
+def _wall_clock_limit(services: Mapping[str, Any] | None, agent: str) -> float | None:
+    configured = _agent_budget(services, agent, "wall_clock_seconds")
+    seconds = float(configured) if configured is not None else None
+    if services is None:
+        return seconds
+    deadline = services.get(RUN_DEADLINE_KEY)
+    if isinstance(deadline, (int, float)) and not isinstance(deadline, bool):
+        remaining = max(float(deadline) - time.monotonic(), 0.0)
+        return remaining if seconds is None else min(seconds, remaining)
+    return seconds
 
 
 def _token_ceiling(services: Mapping[str, Any] | None, agent: str) -> int:

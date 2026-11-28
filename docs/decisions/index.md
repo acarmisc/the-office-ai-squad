@@ -20,6 +20,7 @@ describes. For how to add one, see the [contributing guide](../contributing/inde
 | [0012](0012-agent-naming.md) | Agent naming: The Office ids, one mapping, functional role names | accepted | 2026-11-01 | Six lowercase ids from The Office; one mapping in `registry.py`; functional role names in docs and prompts; no persona humour. |
 | [0013](0013-operational-readiness.md) | Operational readiness after the adversarial review | accepted | 2026-11-01 | One publication pipeline with an `incomplete` outcome; fail-closed API authentication and body limits; dry-run and kill-switch fixes; org-only accepted risks; removal of unenforced keys; the first operational test runs dry first. |
 | [0014](0014-github-actions-review.md) | GitHub Actions review: an in-runner composite action with the same publication path | accepted | 2026-11-01 | One step runs one agent in the job with the job's token; no checkout of the pull request; dry run by default; forks skipped; the same result and publication as the service. |
+| [0015](0015-long-running-execution.md) | Long-running execution safeguards | accepted | 2026-11-27 | Live claims survive memory pressure; expiry records are compacted; in-process specialists inherit the fan-out deadline; background job state failures release or expire claims instead of stranding them. |
 
 ## How the ADRs relate
 
@@ -28,6 +29,7 @@ describes. For how to add one, see the [contributing guide](../contributing/inde
 - ADR 0005, ADR 0006, ADR 0007 and ADR 0009 are the controls for the three agents with the most reach: pam, darryl and dwight.
 - ADR 0008 and ADR 0010 describe how a single request is served and published.
 - ADR 0011 defines the forge boundary that the publication and `pam` code rely on. ADR 0012 defines the ids used everywhere.
+- ADR 0015 refines the runtime and session-store guarantees of ADR 0002, ADR 0013 and ADR 0014 for long runs.
 
 ## Open points raised in the ADRs
 

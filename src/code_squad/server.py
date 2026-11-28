@@ -67,6 +67,7 @@ from code_squad._common.session import (
     MemorySessionStore,
     RedisSessionStore,
     SessionStore,
+    ttl_for_max_run,
 )
 from code_squad._common.spec import AgentSpec
 from code_squad._common.validation import (
@@ -131,8 +132,9 @@ def create_app(
         )
     build_services = with_extra_knowledge(services_factory or ServiceBuilder().build)
     store = session_store if session_store is not None else _default_store()
-    jobs = JobStore(store)
-    registry = InFlightRegistry(store)
+    ttl = _session_ttl(sources)
+    jobs = JobStore(store, ttl_seconds=ttl)
+    registry = InFlightRegistry(store, ttl_seconds=ttl)
     client = _specialist_client(wiring, env) if name == _DEFAULT_AGENT else None
     invoker: Invoker = make_invoker(client) if client is not None else run_with_runner
     app = FastAPI(title="Code Squad", version=__version__)
@@ -308,6 +310,14 @@ def _default_store() -> SessionStore:
     return MemorySessionStore()
 
 
+def _session_ttl(sources: ConfigSources) -> int:
+    try:
+        config = SquadConfig.model_validate(load_org(sources))
+    except (ConfigError, ValueError):
+        return ttl_for_max_run(None)
+    return ttl_for_max_run(config.limits.max_wall_clock_seconds)
+
+
 def _max_request_bytes(env: Mapping[str, str], sources: ConfigSources) -> int:
     raw = env.get(_MAX_REQUEST_ENV, "").strip()
     if raw:
@@ -412,10 +422,13 @@ def _run_job(
     registry: InFlightRegistry | None = None,
     scoped_key: str | None = None,
 ) -> None:
-    jobs.update(job_id, "running")
     started = time.perf_counter()
     try:
+        jobs.update(job_id, "running")
         result = invoker(spec, req, services, factory, post_override)
+        _finish(result, job_id, time.perf_counter() - started)
+        body = result.model_dump(mode="json")
+        jobs.update(job_id, "done", body)
     except Exception as exc:
         logger.exception(
             "job failed",
@@ -425,15 +438,36 @@ def _run_job(
                 "error_type": type(exc).__name__,
             },
         )
-        jobs.update(job_id, "failed")
-        if registry is not None and scoped_key is not None:
-            registry.release(scoped_key)
+        _record_job_failure(jobs, job_id, spec, registry, scoped_key)
         return
-    _finish(result, job_id, time.perf_counter() - started)
-    body = result.model_dump(mode="json")
-    jobs.update(job_id, "done", body)
     if registry is not None and scoped_key is not None:
-        registry.complete(scoped_key, {"status_code": 200, "body": body})
+        try:
+            registry.complete(scoped_key, {"status_code": 200, "body": body})
+        except Exception:
+            logger.exception(
+                "job result could not be stored for replay",
+                extra={"agent": spec.name, "invocation_id": job_id},
+            )
+
+
+def _record_job_failure(
+    jobs: JobStore,
+    job_id: str,
+    spec: AgentSpec,
+    registry: InFlightRegistry | None,
+    scoped_key: str | None,
+) -> None:
+    extra = {"agent": spec.name, "invocation_id": job_id}
+    try:
+        jobs.update(job_id, "failed")
+    except Exception:
+        logger.exception("job failure state could not be stored", extra=extra)
+    if registry is None or scoped_key is None:
+        return
+    try:
+        registry.release(scoped_key)
+    except Exception:
+        logger.exception("job claim could not be released", extra=extra)
 
 
 def _finish(result: InvocationResult, invocation_id: str, duration: float) -> None:

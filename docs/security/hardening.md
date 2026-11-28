@@ -100,8 +100,9 @@ The token does not protect the webhook routes and does not replace keeping `/inv
 michael allows one in-flight run per change request and head. A second delivery for the same key is answered with an
 "already in flight" reply instead of starting a run. The claim lives in the session store: the in-process store by default,
 and Redis when `SESSION_STORE_URL` is set. Use Redis before running more than one replica. The in-process store holds
-at most 10,000 entries and evicts the least recently used one when full, so a busy process can evict a live claim. A
-claim that is evicted can let a second run start for the same head.
+at most 10,000 entries and evicts the least recently used non-claim entry; live claims are protected, so the bound is soft
+while claims are active. A claim is still per replica and expires after its TTL, so Redis is required for shared
+single-flight guarantees across replicas.
 
 ## Repository and configuration controls
 

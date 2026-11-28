@@ -362,6 +362,41 @@ def test_job_failure_logs_exception_type_and_traceback(
     assert "content that must not be logged" not in record.getMessage()
 
 
+class _BrokenJobStore(JobStore):
+    def update(
+        self, job_id: str, state: str, result: dict[str, Any] | None = None
+    ) -> None:
+        raise RuntimeError("job store unavailable")
+
+
+def test_async_job_claim_is_released_when_the_store_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = MemorySessionStore()
+    registry = InFlightRegistry(store)
+    assert registry.try_acquire("claim")
+    jobs = _BrokenJobStore(store)
+
+    def _must_not_run(*_args: Any) -> Any:
+        raise AssertionError("the agent must not start without job state")
+
+    with caplog.at_level("ERROR", logger="code_squad.server"):
+        _run_job(
+            jobs,
+            "job-x",
+            get_spec("jim"),
+            request(),
+            {},
+            _scripted_factory([]),
+            None,
+            _must_not_run,
+            registry=registry,
+            scoped_key="claim",
+        )
+    assert registry.state("claim") is None
+    assert any(record.getMessage() == "job failed" for record in caplog.records)
+
+
 def test_token_file_is_read_at_start_up(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -15,7 +15,7 @@ from code_squad._common.common_tools import finish
 from code_squad._common.config.schema import SquadConfig
 from code_squad._common.contract import RunStatus, Verdict
 from code_squad._common.fake_model import ScriptedModel, Text, ToolCall, Turn
-from code_squad._common.runtime import run_task
+from code_squad._common.runtime import run_task, with_run_deadline
 from code_squad._common.tool_policy import ToolClass
 from code_squad._common.tool_policy import classify as real_classify
 from tests.support import factory_of, finish_turn, make_spec, recording_factory, request
@@ -82,6 +82,30 @@ def test_wall_clock_budget_cancels_the_run(monkeypatch: pytest.MonkeyPatch) -> N
     assert result.status is RunStatus.INCOMPLETE
     assert any("wall-clock budget exceeded" in w for w in result.warnings)
     assert result.stats.tool_calls.get("_slow", 0) == 1
+
+
+def test_runner_deadline_caps_the_configured_wall_clock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        policy_hook,
+        "classify",
+        lambda name: ToolClass.READ if name == "_slow" else real_classify(name),
+    )
+    slow = Turn((ToolCall("_slow", {}),))
+    model = ScriptedModel([slow, slow, finish_turn()])
+    spec = make_spec(tools=(finish, _slow))
+    services = with_run_deadline(_services(wall_clock=30), 1)
+    started = time.monotonic()
+    result = run_task(
+        spec,
+        request(),
+        services=services,
+        model_factory=factory_of(model),
+    )
+    assert time.monotonic() - started < 3
+    assert result.status is RunStatus.INCOMPLETE
+    assert any("wall-clock budget exceeded" in w for w in result.warnings)
 
 
 def test_run_token_ceiling_stops_retries_and_further_turns() -> None:

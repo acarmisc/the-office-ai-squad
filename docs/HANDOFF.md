@@ -74,9 +74,10 @@ These are the limitations that matter, grouped by risk. Each one is stated where
 2. **The sandbox falls back to a local process, but only on purpose.** pam refuses to start without `SANDBOX_NAMESPACE` unless
    `ALLOW_LOCAL_SANDBOX=1` is set. The kind example sets it, so the demo runs without isolation. See [pam](agents/pam.md#sandbox).
 3. **Job state and de-duplication are per replica unless Redis is configured.** Without `SESSION_STORE_URL`, the job store and the in-flight claim
-   are in memory. The in-process store holds 10,000 entries and evicts the least recently used one, so it can evict a live claim. Use Redis for
-   production; the chart refuses more than one michael replica while `sessionStore.url` is empty. The webhook de-duplication record and the debounce
-   are still in memory. See [Scaling and upgrades](deployment/scaling-upgrades.md).
+   are in memory. The in-process store holds at most 10,000 entries and evicts the least recently used non-claim entry; live claims are
+   protected, so the bound is soft while claims are active. Use Redis for production; the chart refuses more than one michael replica while
+   `sessionStore.url` is empty. The webhook de-duplication record and the debounce are still in memory. See
+   [Scaling and upgrades](deployment/scaling-upgrades.md) and [ADR 0015](decisions/0015-long-running-execution.md).
 4. **The whole Secret is mounted into every agent pod.** A compromised agent can read every key. See [Secrets](deployment/secrets.md#what-each-pod-can-read).
 5. **Config maps are readable by darryl.** Their values reach the model after redaction. See [RBAC](deployment/rbac.md).
 6. **Sandbox pod TTL is not applied.** A crashed run can leave a pod until its deadline. See [pam sequence](architecture/pam-sequence.md).
@@ -127,7 +128,8 @@ The keys removed by ADR 0013 are listed in the Unreleased section of the `CHANGE
    criteria and the results table filled in.
 2. Record the provider responses from that test as conformance fixtures, so the GitLab and GitHub providers are tested against live shapes
    (context lines, renames, multi-line ranges, the GitHub App identity).
-3. Use Redis for the session store and add a claim-store test for eviction before allowing more than one michael replica.
+3. Use Redis for the session store and add a shared-store concurrency test before allowing more than one michael replica. The local claim-store
+   eviction test and the live-claim protection are in `tests/test_session.py`; neither proves Redis behaviour under contention.
 4. Split the Secret by agent and move the webhook secrets to their own Secret by default.
 5. Decide the deferred items in [ADR 0013](decisions/0013-operational-readiness.md#decision): live-model evaluation and golden cases for dwight,
    darryl and pam, one review context shared across specialists, prompt caching, supersede-cancel of in-flight runs, and a persistent job queue.

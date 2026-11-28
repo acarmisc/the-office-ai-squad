@@ -75,8 +75,8 @@ Assets that the squad does not hold: merge rights, cluster write rights, custome
 6. **Advisory coverage gaps.** Packages without a feed, and Dockerfile base images, are unverified by design.
 7. **Config maps are readable** by darryl's RBAC, and their values reach the model after redaction.
 8. **In-memory state.** Job state and de-duplication are per replica unless `SESSION_STORE_URL` is set. The in-process store
-   holds 10,000 entries and can evict a live in-flight claim, so use Redis for any production deployment. A replica restart
-   loses in-flight jobs.
+   holds 10,000 non-claim entries and protects live in-flight claims, so its bound is soft while claims are active. It is
+   still per replica; use Redis for any production deployment. A replica restart loses in-flight jobs.
 9. **Accepted but not wired.** Configuration keys that were not applied at run time were removed from the schema in ADR 0013.
    The remaining declared-but-unapplied keys are listed in the [handoff](../HANDOFF.md).
 10. **No extra CA or identity layer.** Private certificate authorities and an identity provider in front of the squad are

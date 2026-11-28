@@ -26,7 +26,8 @@ Options, in order of preference:
    chart default is one replica.
 2. **A shared session store.** `SESSION_STORE_URL` set to a Redis URL moves job state and the in-flight claim (one run per change
    request and head) to Redis. The webhook de-duplication record and the debounce still live in memory, so this is not a complete fix.
-   Use Redis for any production deployment: the in-process store can evict a live claim after 10,000 entries. The image installs the `redis` extra (`uv sync --extra redis` in
+   Use Redis for any production deployment: the in-process store protects live claims from capacity eviction, but it is still per replica
+   and its entry bound becomes soft while claims are active. The image installs the `redis` extra (`uv sync --extra redis` in
    `deploy/Dockerfile`), so a `redis://` or `rediss://` URL is accepted at start-up without a custom build. A custom image must
    keep the extra too, or the Redis URL fails at start-up.
 3. **Session affinity** on the michael Service for the polling path. Affinity does not fix webhook de-duplication across replicas.

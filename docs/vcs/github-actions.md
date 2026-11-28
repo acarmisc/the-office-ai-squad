@@ -242,8 +242,8 @@ The table lists the symptoms in the job log and in the step summary. More are in
 - One agent per step. Add a second step with a different `agent` to run another reviewer. Each step is a separate run.
 - No webhooks, no metrics, and no state shared between runs.
 - `pam` is not available in CI. `michael` runs in the job and calls its specialists in the same process. The
-  per-specialist timeouts still apply, but a specialist that overruns keeps running until the job ends, and the circuit
-  breakers of the HTTP client do not apply.
+  per-specialist timeouts also cap each specialist run, so it stops starting model turns when the fan-out gives up; a
+  model call or tool already blocking cannot be preempted. The circuit breakers of the HTTP client do not apply.
 - Configuration and skills come from the base branch on every run. A change to `.squad/config.yml` or to a skill in the
   pull request applies only after it is merged.
 

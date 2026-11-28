@@ -1,7 +1,9 @@
 """Session, job and idempotency storage.
 
 The default store is in-process memory, bounded by ``max_entries`` (least recently used
-entries go first) and purged of expired entries on every write. Jobs created with
+entries go first) and purged of expired entries on every write. Live in-flight claims
+are never evicted for capacity: their loss permits a second concurrent run, so the bound
+is soft while claims are active. Jobs created with
 ``Prefer: respond-async`` are only visible to the replica that created them, so run a
 single replica unless ``SESSION_STORE_URL`` points at Redis. The Redis backend needs the
 optional ``redis`` extra and is not covered by the default test gate.
@@ -29,9 +31,22 @@ from collections.abc import Callable
 from typing import Any, Final, Protocol
 
 _DEFAULT_TTL_SECONDS: Final = 3600
+_TTL_GRACE_SECONDS: Final = 600
 _DEFAULT_MAX_ENTRIES: Final = 10_000
+_EXPIRY_COMPACT_MIN: Final = 64
 _IN_FLIGHT: Final = "in_flight"
 _DONE: Final = "done"
+
+
+def ttl_for_max_run(max_wall_clock_seconds: int | None) -> int:
+    """Keep jobs and claims longer than the longest run plus a replay grace."""
+    if (
+        isinstance(max_wall_clock_seconds, bool)
+        or not isinstance(max_wall_clock_seconds, int)
+        or max_wall_clock_seconds <= 0
+    ):
+        return _DEFAULT_TTL_SECONDS
+    return max(_DEFAULT_TTL_SECONDS, max_wall_clock_seconds + _TTL_GRACE_SECONDS)
 
 
 class SessionStore(Protocol):
@@ -99,8 +114,28 @@ class MemorySessionStore:
         self._items[key] = (expires_at, dict(value))
         self._items.move_to_end(key)
         heapq.heappush(self._expiries, (expires_at, key))
-        while len(self._items) > self._max:
-            self._items.popitem(last=False)
+        self._enforce_capacity(keep=key)
+        self._compact_expiries()
+
+    def _enforce_capacity(self, *, keep: str) -> None:
+        for key in list(self._items):
+            if len(self._items) <= self._max:
+                return
+            if key != keep and not self._is_live_claim(self._items[key][1]):
+                del self._items[key]
+
+    @staticmethod
+    def _is_live_claim(value: dict[str, Any]) -> bool:
+        return value.get("state") == _IN_FLIGHT
+
+    def _compact_expiries(self) -> None:
+        limit = max(_EXPIRY_COMPACT_MIN, len(self._items) * 2)
+        if len(self._expiries) <= limit:
+            return
+        self._expiries = [
+            (expires_at, key) for key, (expires_at, _value) in self._items.items()
+        ]
+        heapq.heapify(self._expiries)
 
     def _evict_expired(self, now: float | None = None) -> None:
         current = self._clock() if now is None else now

@@ -100,5 +100,6 @@ nav:
       - 0012 Agent naming: decisions/0012-agent-naming.md
       - 0013 Operational readiness: decisions/0013-operational-readiness.md
       - 0014 GitHub Actions review in the job: decisions/0014-github-actions-review.md
+      - 0015 Long-running execution: decisions/0015-long-running-execution.md
   - Handoff: HANDOFF.md
   - Build brief: BRIEF.md

@@ -5,6 +5,21 @@ and the project uses [semantic versioning](https://semver.org/) for the applicat
 
 ## [Unreleased]
 
+### Long-running execution
+
+#### Fixed
+
+- Live in-flight claims can no longer be evicted from the in-memory session store by capacity pressure; the expired-entry
+  heap is compacted so repeated job updates do not grow memory with write volume. Job and claim TTLs now cover
+  `limits.max_wall_clock_seconds` instead of a fixed one hour.
+- A timed-out in-process specialist now receives the fan-out timeout as its run deadline and stops starting model turns.
+- A background job that cannot persist state releases its idempotency claim instead of leaving it stuck for the TTL.
+
+#### Changed
+
+- Session-store claims are protected from capacity eviction, so the configured entry cap is soft while claims are active.
+  Redis remains required for shared state across replicas. See decision 0015.
+
 ### GitHub Actions review
 
 #### Added

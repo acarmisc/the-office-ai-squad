@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from code_squad._common.session import JobStore, MemorySessionStore
+from code_squad._common.session import (
+    JobStore,
+    MemorySessionStore,
+    ttl_for_max_run,
+)
 
 
 class _Clock:
@@ -73,3 +77,26 @@ def test_put_if_absent_is_atomic_and_respects_expiry() -> None:
     assert store.get("k") == {"v": 1}
     clock.now = 10.0
     assert store.put_if_absent("k", {"v": 3}, ttl_seconds=10) is True
+
+
+def test_memory_store_never_evicts_a_live_claim() -> None:
+    store = MemorySessionStore(max_entries=2)
+    for key in ("first", "second"):
+        assert store.put_if_absent(key, {"state": "in_flight"}, ttl_seconds=60)
+    store.put("finished", {"state": "done"}, ttl_seconds=60)
+    assert store.get("first") == {"state": "in_flight"}
+    assert store.get("second") == {"state": "in_flight"}
+    assert store.get("finished") == {"state": "done"}
+
+
+def test_memory_store_compacts_stale_expiry_records() -> None:
+    store = MemorySessionStore(max_entries=3)
+    for _ in range(100):
+        store.put("same", {"state": "done"}, ttl_seconds=60)
+    assert len(store._expiries) <= 64
+
+
+def test_session_ttl_covers_the_longest_configured_run() -> None:
+    assert ttl_for_max_run(None) == 3600
+    assert ttl_for_max_run(1800) == 3600
+    assert ttl_for_max_run(7200) == 7800
