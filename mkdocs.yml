@@ -72,6 +72,10 @@ nav:
   - Operations:
       - Runbook: operations/runbook.md
       - First operational test: operations/first-operational-test.md
+      - AgentCore and dark-factory gap study: operations/agentcore-dark-factory-gap.md
+      - GKE playground assessment: operations/gke-playground-assessment.md
+      - CES stack fit: operations/ces-stack-fit.md
+      - Kubernetes agent platform assessment: operations/kubernetes-agent-platforms-assessment.md
   - Security:
       - Threat model: security/threat-model.md
       - Prompt injection: security/prompt-injection.md

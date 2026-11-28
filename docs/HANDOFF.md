@@ -137,6 +137,12 @@ The keys removed by ADR 0013 are listed in the Unreleased section of the `CHANGE
 6. Apply or remove each declared-but-unapplied key in the list above (`review.max_diff_bytes`, `llm.base_url`, the sandbox image settings).
 7. Run the kind smoke test and the arm64 image on a host that can create a cluster, and record the results in the validation page.
 8. Decide the open points listed in the [decisions index](decisions/index.md#open-points-raised-in-the-adrs).
+9. Before claiming AgentCore deployability or a dark-factory target, close the P0 gaps in the
+   [AgentCore and dark-factory gap study](operations/agentcore-dark-factory-gap.md). If a GKE
+   playground is available, use the [GKE assessment](operations/gke-playground-assessment.md)
+   for the shorter pilot path. For the CES placement and values, read the
+   [CES stack fit](operations/ces-stack-fit.md). For kagent and other Kubernetes platform options, read the
+   [Kubernetes agent platform assessment](operations/kubernetes-agent-platforms-assessment.md).
 
 ## Open decisions
 
