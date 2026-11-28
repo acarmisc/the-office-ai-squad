@@ -67,7 +67,7 @@ def _base_url() -> str:
 
 
 def _api_key() -> str:
-    direct = os.environ.get("LLM_API_KEY")
+    direct = os.environ.get("LLM_API_KEY", "").strip()
     if direct:
         return direct
     key_file = os.environ.get("LLM_API_KEY_FILE")

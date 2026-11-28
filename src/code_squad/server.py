@@ -382,6 +382,9 @@ def _settle(registry: InFlightRegistry, scoped: str, response: Response) -> None
         return  # the background job completes or releases the key
     if response.status_code == 200:
         body: Any = json.loads(bytes(response.body))
+        if isinstance(body, dict) and body.get("status") == "failed":
+            registry.release(scoped)
+            return
         registry.complete(scoped, {"status_code": 200, "body": body})
         return
     registry.release(scoped)

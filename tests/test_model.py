@@ -52,6 +52,13 @@ def test_build_model_without_tags_sends_no_extra_body(
     assert "extra_body" not in (config["params"] or {})
 
 
+def test_api_key_from_env_is_stripped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_API_KEY", f"{FAKE_TOKEN}\n")
+    model = build_model("sonnet-5-5", 64, 0.0)
+    assert isinstance(model, OpenAIModel)
+    assert model.client_args["api_key"] == FAKE_TOKEN
+
+
 def test_api_key_can_come_from_a_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

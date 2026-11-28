@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from code_squad import server
@@ -18,7 +19,7 @@ from code_squad._common.services import FORCE_DRY_RUN_WARNING, ServiceBuilder
 from code_squad._common.session import InFlightRegistry, JobStore, MemorySessionStore
 from code_squad.michael.fanout import CircuitBreakers, HttpSpecialistClient
 from code_squad.michael.gateway import MichaelWiring, WebhookGateway
-from code_squad.server import _run_job, create_app
+from code_squad.server import _run_job, _settle, create_app
 from tests.support import factory_of, finding_dict, finish_turn, request
 
 
@@ -395,6 +396,36 @@ def test_async_job_claim_is_released_when_the_store_fails(
         )
     assert registry.state("claim") is None
     assert any(record.getMessage() == "job failed" for record in caplog.records)
+
+
+def test_failed_result_releases_the_claim_for_a_retry() -> None:
+    store = MemorySessionStore()
+    registry = InFlightRegistry(store)
+    assert registry.try_acquire("retry-key")
+    _settle(
+        registry,
+        "retry-key",
+        JSONResponse(content={"status": "failed", "verdict": "incomplete"}),
+    )
+    assert registry.state("retry-key") is None
+
+
+def test_complete_result_is_kept_for_replay() -> None:
+    store = MemorySessionStore()
+    registry = InFlightRegistry(store)
+    assert registry.try_acquire("replay-key")
+    _settle(
+        registry,
+        "replay-key",
+        JSONResponse(content={"status": "complete", "verdict": "comment"}),
+    )
+    assert registry.state("replay-key") == {
+        "state": "done",
+        "result": {
+            "status_code": 200,
+            "body": {"status": "complete", "verdict": "comment"},
+        },
+    }
 
 
 def test_token_file_is_read_at_start_up(
